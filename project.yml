@@ -1,0 +1,33 @@
+name: HI_KIOTVIET
+
+options:
+  bundleIdPrefix: vn.hiiphone
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  HI_KIOTVIET:
+    type: application
+    platform: iOS
+
+    # Khai báo file Swift riêng để tránh XcodeGen bỏ sót asset catalog.
+    sources:
+      - path: HI_KIOTVIET/HI_KIOTVIETApp.swift
+      - path: HI_KIOTVIET/ContentView.swift
+
+    # Asset catalog được đưa vào Resources Build Phase để Xcode gọi actool.
+    resources:
+      - path: HI_KIOTVIET/Assets.xcassets
+
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.hiiphone.kiotviet
+        PRODUCT_NAME: HI_KIOTVIET
+        INFOPLIST_KEY_CFBundleDisplayName: HI KIOTVIET
+        INFOPLIST_KEY_CFBundleShortVersionString: "1.0.0"
+        INFOPLIST_KEY_CFBundleVersion: "5"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES

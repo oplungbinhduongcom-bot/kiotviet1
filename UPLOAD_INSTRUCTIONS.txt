@@ -1,0 +1,1 @@
+Upload all files and folders in this package to the ROOT of your GitHub repository. Do not upload the outer folder itself as an extra nesting level. Keep .github/workflows/build-ios.yml in place.
