@@ -1,0 +1,188 @@
+
+name: Build HI KIOTVIET iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build HI KIOTVIET IPA
+    runs-on: macos-15
+
+    steps:
+      # 1. Lấy mã nguồn
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      # 2. Chọn Xcode
+      - name: Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      # 3. Kiểm tra cấu trúc mã nguồn và icon
+      - name: Check App Icon
+        run: |
+          set -e
+
+          ICON="HI_KIOTVIET/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          JSON="HI_KIOTVIET/Assets.xcassets/AppIcon.appiconset/Contents.json"
+
+          test -f project.yml
+          test -f HI_KIOTVIET/HI_KIOTVIETApp.swift
+          test -f HI_KIOTVIET/ContentView.swift
+          test -f "$ICON"
+          test -f "$JSON"
+
+          sips -g pixelWidth -g pixelHeight "$ICON"
+
+          python3 -m json.tool "$JSON" > /dev/null
+
+          echo "APP ICON SOURCE CHECK PASSED"
+
+      # 4. Cài XcodeGen
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+
+      # 5. Tạo Xcode project
+      - name: Generate Xcode Project
+        run: |
+          xcodegen generate --spec project.yml
+
+          test -d HI_KIOTVIET.xcodeproj
+
+          echo "Checking asset catalog reference..."
+          grep -n "Assets.xcassets" \
+            HI_KIOTVIET.xcodeproj/project.pbxproj || true
+
+      # 6. Kiểm tra cấu hình build
+      - name: Check Build Settings
+        run: |
+          xcodebuild \
+            -project HI_KIOTVIET.xcodeproj \
+            -scheme HI_KIOTVIET \
+            -showBuildSettings \
+            | grep -E "ASSETCATALOG_COMPILER_APPICON_NAME|PRODUCT_BUNDLE_IDENTIFIER"
+
+      # 7. Build ứng dụng
+      - name: Build HI KIOTVIET
+        run: |
+          set -o pipefail
+
+          xcodebuild \
+            -project HI_KIOTVIET.xcodeproj \
+            -scheme HI_KIOTVIET \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee xcodebuild.log
+
+      # 8. Kiểm tra ứng dụng sau build
+      - name: Verify App
+        run: |
+          set -e
+
+          APP_PATH="$(find build/Build/Products/Release-iphoneos \
+            -maxdepth 1 -name '*.app' -print -quit)"
+
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Không tìm thấy file APP"
+            exit 1
+          fi
+
+          echo "Checking Assets.car..."
+
+          if [ ! -f "$APP_PATH/Assets.car" ]; then
+            echo "ERROR: Xcode chưa tạo Assets.car"
+
+            echo "---- Asset catalog build log ----"
+            grep -i -E "actool|asset catalog|AppIcon|error:" \
+              xcodebuild.log | tail -100 || true
+
+            echo "---- Project asset references ----"
+            grep -n "Assets.xcassets" \
+              HI_KIOTVIET.xcodeproj/project.pbxproj || true
+
+            exit 1
+          fi
+
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist")
+
+          VERSION=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist")
+
+          BUILD=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleVersion" "$APP_PATH/Info.plist")
+
+          echo "Bundle ID: $BUNDLE_ID"
+          echo "Version: $VERSION"
+          echo "Build: $BUILD"
+
+          test "$BUNDLE_ID" = "vn.hiiphone.kiotviet"
+          test "$VERSION" = "1.0.0"
+          test "$BUILD" = "5"
+
+          echo "APP VERIFICATION SUCCESS"
+
+      # 9. Đóng gói IPA
+      - name: Create IPA
+        run: |
+          set -e
+
+          APP_PATH="$(find build/Build/Products/Release-iphoneos \
+            -maxdepth 1 -name '*.app' -print -quit)"
+
+          rm -rf Payload HI_KIOTVIET-unsigned.ipa
+
+          mkdir -p Payload
+
+          cp -R "$APP_PATH" Payload/
+
+          /usr/bin/zip -qry \
+            HI_KIOTVIET-unsigned.ipa Payload
+
+      # 10. Kiểm tra IPA
+      - name: Verify IPA
+        run: |
+          set -e
+
+          unzip -t HI_KIOTVIET-unsigned.ipa
+
+          unzip -l HI_KIOTVIET-unsigned.ipa \
+            | grep "Assets.car"
+
+          echo "IPA VERIFICATION SUCCESS"
+
+      # 11. Xuất IPA
+      - name: Upload IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: HI_KIOTVIET-unsigned-IPA
+          path: HI_KIOTVIET-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      # 12. Lưu log nếu build thất bại
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: HI-KIOTVIET-Build-Logs
+          path: |
+            xcodebuild.log
+            HI_KIOTVIET.xcodeproj/project.pbxproj
+          if-no-files-found: ignore
+          retention-days: 7
